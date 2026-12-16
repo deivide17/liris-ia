@@ -49,7 +49,7 @@ with st.sidebar:
     st.subheader("🔐 Histórico Privado")
     if st.session_state.get("conta_conectada"):
         st.success(f"Conectado como: **{st.session_state.apelido_ativo}**")
-        if st.button("🚪 Sair da Conta", use_container_width=True):
+        if st.button("🚪 Sair da Conta"):
             st.session_state.conta_conectada = False
             st.session_state.pop("apelido_ativo", None)
             st.session_state.usuario_id = "anon_" + str(uuid.uuid4())[:8]
@@ -63,7 +63,7 @@ with st.sidebar:
         with st.form("form_acesso", clear_on_submit=True):
             apelido_input = st.text_input("👤 Apelido:", placeholder="Ex: viajante_01")
             senha_input = st.text_input("🔑 Senha:", type="password", placeholder="Digite sua senha secreta")
-            confirmar = st.form_submit_button("Confirmar Acesso", use_container_width=True)
+            confirmar = st.form_submit_button("Confirmar Acesso")
             
             if confirmar:
                 if apelido_input.strip() and senha_input.strip():
