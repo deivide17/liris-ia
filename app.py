@@ -333,7 +333,7 @@ with aba_chat:
                 if html_m:
                     with st.expander("🌐 Visualizar HTML", expanded=True):
                         components.html(html_m[0].strip(), height=340, scrolling=True)
-
+                        
     digitado = st.chat_input("Converse com a Liris...")
     prompt = st.session_state.pop("sugestao_pendente", None) or digitado
 
