@@ -1,0 +1,8 @@
+streamlit
+streamlit-cookies-controller
+supabase
+langchain-google-genai
+langchain-community
+ddgs
+pypdf
+pillow
