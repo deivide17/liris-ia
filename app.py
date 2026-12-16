@@ -303,15 +303,15 @@ with aba_chat:
             st.markdown("Olá! Eu sou a **Liris**. Posso tirar dúvidas, pesquisar novidades na internet, analisar imagens e PDFs ou criar códigos em Python, C, C++ e HTML. Suas conversas ficam salvas na barra lateral!")
         c1, c2, c3 = st.columns(3)
         with c1:
-            if st.button("📰 Notícias de hoje", use_container_width=True):
+            if st.button("📰 Notícias de hoje"):
                 st.session_state.sugestao_pendente = "Quais são as principais notícias de tecnologia hoje?"
                 st.rerun()
         with c2:
-            if st.button("⚡ Código C++", use_container_width=True):
+            if st.button("⚡ Código C++"):
                 st.session_state.sugestao_pendente = "Crie um código C++ simples que calcule o fatorial de 6."
                 st.rerun()
         with c3:
-            if st.button("🎨 Criar página HTML", use_container_width=True):
+            if st.button("🎨 Criar página HTML"):
                 st.session_state.sugestao_pendente = "Crie um código HTML completo e moderno de um cartão de perfil colorido."
                 st.rerun()
 
