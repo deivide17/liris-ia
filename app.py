@@ -114,7 +114,7 @@ with st.sidebar:
     st.caption("Você tem **20 mensagens gratuitas por dia**. Cole sua chave gratuita do Gemini para uso ilimitado:")
     chave_usuario = st.text_input("Sua chave Gemini:", type="password")
 
-os.environ["GOOGLE_API_KEY"] = chave_usuario.strip() if chave_usuario.strip()
+os.environ["GOOGLE_API_KEY"] = if chave_usuario.strip() else chave_usuario.strip()
 buscador_web = DuckDuckGoSearchRun()
 
 def extrair_texto(chunk) -> str:
