@@ -114,8 +114,12 @@ with st.sidebar:
     st.caption("Você tem **20 mensagens gratuitas por dia**. Cole sua chave gratuita do Gemini para uso ilimitado:")
     chave_usuario = st.text_input("Sua chave Gemini:", type="password")
 
-os.environ["GOOGLE_API_KEY"] = else chave_usuario.strip() if chave_usuario.strip()
-buscador_web = DuckDuckGoSearchRun()
+api_key_ativa = chave_usuario.strip() if chave_usuario.strip() else st.secrets.get("GOOGLE_API_KEY", "")
+if not api_key_ativa:
+    st.error("⚠️ Chave de API não encontrada nos Secrets.")
+    st.stop()
+os.environ["GOOGLE_API_KEY"] = api_key_ativa
+
 
 def extrair_texto(chunk) -> str:
     c = chunk.content if hasattr(chunk, "content") else chunk
