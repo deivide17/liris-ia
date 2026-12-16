@@ -335,7 +335,7 @@ with aba_chat:
                         components.html(html_m[0].strip(), height=340, scrolling=True)
                         
     digitado = st.chat_input("Converse com a Liris...")
-    prompt = st.session_state.pop("sugestao_pendente", None) or digitado
+        prompt = st.session_state.pop("sugestao_pendente", None) or digitado
 
     if prompt:
         if not chave_usuario.strip() and st.session_state.msgs_dia >= LIMITE_GRATIS:
