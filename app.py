@@ -1,4 +1,4 @@
-import os, io, hashlib, re, uuid, base64, tempfile, subprocess, contextlib
+import os, io, re, uuid, base64, hashlib, tempfile, subprocess, contextlib
 from datetime import date
 import streamlit as st
 import streamlit.components.v1 as components
@@ -26,12 +26,11 @@ h1 { background: linear-gradient(90deg, #A855F7 0%, #38BDF8 100%); -webkit-backg
 LIMITE_GRATIS = 20
 cookies = CookieController()
 
-# Recupera o ID salvo no cookie (sem sobrescrever se o navegador ainda estiver carregando)
 id_cookie = cookies.get("liris_usuario_id")
 if id_cookie and isinstance(id_cookie, str):
     st.session_state.usuario_id = id_cookie
 elif "usuario_id" not in st.session_state:
-    novo_id = "user_" + str(uuid.uuid4())[:8]
+    novo_id = "anon_" + str(uuid.uuid4())[:8]
     st.session_state.usuario_id = novo_id
     cookies.set("liris_usuario_id", novo_id)
 
@@ -44,8 +43,7 @@ msgs_cookie = int(c_uso.get("contagem", 0)) if isinstance(c_uso, dict) and c_uso
 
 with st.sidebar:
     st.header("✨ Liris")
-    
-    # Permite ao usuário definir um apelido fixo para nunca perder suas conversas ao fechar o navegador
+
     st.subheader("🔐 Histórico Privado")
     if st.session_state.get("conta_conectada"):
         st.success(f"Conectado como: **{st.session_state.apelido_ativo}**")
@@ -77,14 +75,15 @@ with st.sidebar:
                 else:
                     st.warning("Preencha o apelido e a senha.")
 
-    if st.button("➕ Nova Conversa", use_container_width=True):
+    st.divider()
+    if st.button("➕ Nova Conversa"):
         st.session_state.mensagens = []
         st.session_state.conversa_id = str(uuid.uuid4())
         st.rerun()
 
     salvas = banco.listar_conversas(st.session_state.usuario_id)
     if "mensagens" not in st.session_state:
-        if salvas:
+        if salvas and st.session_state.get("conta_conectada"):
             st.session_state.conversa_id = salvas[0]["conversa_id"]
             st.session_state.mensagens = salvas[0]["mensagens"]
         else:
@@ -94,10 +93,19 @@ with st.sidebar:
         st.divider()
         st.subheader("🗂️ Suas Conversas")
         for conv in salvas:
-            if st.button(f"💬 {conv['titulo']}", key=f"c_{conv['conversa_id']}", use_container_width=True):
-                st.session_state.conversa_id = conv["conversa_id"]
-                st.session_state.mensagens = conv["mensagens"]
-                st.rerun()
+            c_abrir, c_del = st.columns([4.2, 1])
+            with c_abrir:
+                if st.button(f"💬 {conv['titulo']}", key=f"c_{conv['conversa_id']}"):
+                    st.session_state.conversa_id = conv["conversa_id"]
+                    st.session_state.mensagens = conv["mensagens"]
+                    st.rerun()
+            with c_del:
+                if st.button("🗑️", key=f"del_{conv['conversa_id']}", help="Excluir conversa"):
+                    banco.excluir_conversa(st.session_state.usuario_id, conv["conversa_id"])
+                    if st.session_state.conversa_id == conv["conversa_id"]:
+                        st.session_state.mensagens = []
+                        st.session_state.conversa_id = str(uuid.uuid4())
+                    st.rerun()
 
     st.divider()
     modo_ia = st.radio("🎭 Modo:", ["Assistente Padrão", "Professor Didático", "Programador Direto"])
@@ -107,19 +115,25 @@ with st.sidebar:
     if st.session_state.get("mensagens"):
         st.divider()
         txt_dl = "\n\n".join([f"{'Você' if m['role']=='user' else 'Liris'}: {m['content']}" for m in st.session_state.mensagens])
-        st.download_button("📥 Baixar Conversa (.txt)", txt_dl, "conversa_liris.txt", use_container_width=True)
+        st.download_button("📥 Baixar Conversa (.txt)", txt_dl, "conversa_liris.txt")
 
     st.divider()
     st.subheader("🔑 Chave de API (Opcional)")
-    st.caption("Você tem **20 mensagens gratuitas por dia**. Cole sua chave gratuita do Gemini para uso ilimitado:")
+    st.caption(
+        "Você tem **20 mensagens gratuitas por dia** patrocinadas pelo criador do site. "
+        "A chave de API conecta a Liris aos servidores do Google Gemini; caso atinja o limite "
+        "ou queira uso ilimitado, cole sua própria chave gratuita abaixo:"
+    )
     chave_usuario = st.text_input("Sua chave Gemini:", type="password")
+    st.markdown("[👉 Gerar chave gratuita no Google AI Studio](https://google.com)")
 
 api_key_ativa = chave_usuario.strip() if chave_usuario.strip() else st.secrets.get("GOOGLE_API_KEY", "")
 if not api_key_ativa:
-    st.error("⚠️ Chave de API não encontrada nos Secrets.")
+    st.error("⚠️ Chave de API não encontrada. Configure GOOGLE_API_KEY nos Secrets ou insira na barra lateral.")
     st.stop()
-os.environ["GOOGLE_API_KEY"] = api_key_ativa
 
+os.environ["GOOGLE_API_KEY"] = api_key_ativa
+buscador_web = DuckDuckGoSearchRun()
 
 def extrair_texto(chunk) -> str:
     c = chunk.content if hasattr(chunk, "content") else chunk
@@ -168,109 +182,8 @@ def responder_stream(pergunta: str, hist: list):
             buf = io.BytesIO(); img.save(buf, format="JPEG", quality=80)
             img_b64 = base64.b64encode(buf.getvalue()).decode()
 
-    sys_msg = f"Você é a Liris. Nunca mude seu nome. Ao criar HTML, coloque CSS e JS juntos em um único bloco ```html. Modo: {modo_ia}. Web: {web}. Arquivo: {doc_txt}. Histórico: {hist[-4:]}"
-    user_msg = [{"type": "text", "text": pergunta}]
-    if img_b64: user_msg.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{img_b64}"}})
-
-    for mod in ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-3-flash-preview"]:
-        try:
-            for ch in ChatGoogleGenerativeAI(model=mod, temperature=0.3).stream([SystemMessage(content=sys_msg), HumanMessage(content=user_msg)]):
-                t = extrair_texto(ch)
-                if t: yield t
-            return
-        except Exception: continue
-    yield "⚠️ Servidores ocupados no momento. Tente novamente em instantes."
-
-col_logo, col_titulo = st.columns([1.4, 5.6])
-with col_logo:
-    if arquivo_logo: st.image(arquivo_logo, width=100)
-with col_titulo:
-    st.title("Liris")
-    st.caption(f"Modo ativo: **{modo_ia}** • Histórico salvo na nuvem e terminal de código.")
-
-if "msgs_dia" not in st.session_state: st.session_state.msgs_dia = msgs_cookie
-st.sidebar.caption(f"📊 Mensagens gratuitas hoje: **{st.session_state.msgs_dia}/{LIMITE_GRATIS}**")
-
-aba_chat, aba_term = st.tabs(["💬 Conversar com a Liris", "💻 Terminal de Código"])
-
-with aba_chat:
-    if len(st.session_state.mensagens) == 0:
-        with st.chat_message("assistant", avatar=icone_pagina):
-            st.markdown("Olá! Eu sou a **Liris**. Posso tirar dúvidas, pesquisar novidades na internet, analisar imagens e PDFs ou criar códigos em Python, C, C++ e HTML. Suas conversas ficam salvas na barra lateral!")
-        c1, c2, c3 = st.columns(3)
-        with c1:
-            if st.button("📰 Notícias de hoje", use_container_width=True):
-                st.session_state.sugestao_pendente = "Quais são as principais notícias de tecnologia hoje?"
-                st.rerun()
-        with c2:
-            if st.button("⚡ Código C++", use_container_width=True):
-                st.session_state.sugestao_pendente = "Crie um código C++ simples que calcule o fatorial de 6."
-                st.rerun()
-        with c3:
-            if st.button("🎨 Criar página HTML", use_container_width=True):
-                st.session_state.sugestao_pendente = "Crie um código HTML completo e moderno de um cartão de perfil colorido."
-                st.rerun()
-
     crase3 = "`" * 3
-    for i, m in enumerate(st.session_state.mensagens):
-        with st.chat_message(m["role"], avatar=icone_pagina if m["role"] == "assistant" else None):
-            st.markdown(m["content"])
-            if m["role"] == "assistant":
-                for lang, fn in [("python", executar_py), ("cpp", lambda c: executar_cpp(c, "C++")), ("c", lambda c: executar_cpp(c, "C"))]:
-                    match = re.findall(rf"{crase3}{lang}\s*\n(.*?){crase3}", m["content"], re.DOTALL | re.I)
-                    if match:
-                        with st.expander(f"▶️ Testar código {lang.upper()}"):
-                            ed = st.text_area("Código:", match[0].strip(), height=140, key=f"{lang}_{i}")
-                            if st.button(f"Rodar {lang.upper()}", key=f"b_{lang}_{i}"):
-                                ok, out = fn(ed)
-                                if ok: st.code(out)
-                                else: st.error(out)
-                html_m = re.findall(rf"{crase3}html\s*\n(.*?){crase3}", m["content"], re.DOTALL | re.I)
-                if html_m:
-                    with st.expander("🌐 Visualizar HTML", expanded=True):
-                        components.html(html_m[0].strip(), height=340, scrolling=True)
-
-    digitado = st.chat_input("Converse com a Liris...")
-    prompt = st.session_state.pop("sugestao_pendente", None) or digitado
-
-    if prompt:
-        if not chave_usuario.strip() and st.session_state.msgs_dia >= LIMITE_GRATIS:
-            st.warning("Limite diário de 20 mensagens atingido! Cole sua chave Gemini na barra lateral."); st.stop()
-        if not chave_usuario.strip():
-            st.session_state.msgs_dia += 1
-            cookies.set("liris_uso_diario", {"dia": hoje, "contagem": st.session_state.msgs_dia})
-
-        st.session_state.mensagens.append({"role": "user", "content": prompt})
-        with st.chat_message("user"): st.markdown(prompt)
-        with st.chat_message("assistant", avatar=icone_pagina):
-            resp = st.write_stream(responder_stream(prompt, st.session_state.mensagens[:-1]))
-        st.session_state.mensagens.append({"role": "assistant", "content": resp})
-        banco.salvar_conversa(st.session_state.usuario_id, st.session_state.conversa_id, st.session_state.mensagens)
-        st.rerun()
-
-with aba_term:
-    lang_t = st.radio("Linguagem:", ["Python", "C++", "C", "HTML"], horizontal=True)
-    cod_t = st.text_area("Escreva seu código:", height=220)
-    if st.button("▶️ Executar", type="primary"):
-        if lang_t == "HTML": components.html(cod_t, height=320, scrolling=True)
-        else:
-            ok, res = executar_py(cod_t) if lang_t == "Python" else executar_cpp(cod_t, lang_t)
-            if ok: st.code(res)
-            else: st.error(res)
-
-def responder_stream(pergunta: str, hist: list):
-    web = buscador_web.run(pergunta) if (usar_web and not anexo and any(w in pergunta.lower() for w in ["hoje", "atual", "notícia", "preço", "cotação", "2026"])) else ""
-    doc_txt, img_b64 = "", None
-    if anexo:
-        ext = os.path.splitext(anexo.name)[1].lower()
-        if ext == ".pdf": doc_txt = "".join([p.extract_text() or "" for p in PdfReader(anexo).pages[:20]])[:20000]
-        elif ext == ".txt": doc_txt = anexo.getvalue().decode("utf-8", errors="ignore")[:20000]
-        else:
-            img = Image.open(anexo).convert("RGB")
-            buf = io.BytesIO(); img.save(buf, format="JPEG", quality=80)
-            img_b64 = base64.b64encode(buf.getvalue()).decode()
-
-    sys_msg = f"Você é a Liris. Nunca mude seu nome. Ao criar HTML, coloque CSS e JS juntos em um único bloco ```html. Modo: {modo_ia}. Web: {web}. Arquivo: {doc_txt}. Histórico: {hist[-4:]}"
+    sys_msg = f"Você é a Liris. Nunca mude seu nome. Ao criar HTML, coloque CSS e JS juntos em um único bloco {crase3}html. Modo: {modo_ia}. Web: {web}. Arquivo: {doc_txt}. Histórico: {hist[-4:]}"
     user_msg = [{"type": "text", "text": pergunta}]
     if img_b64: user_msg.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{img_b64}"}})
 
@@ -333,9 +246,8 @@ with aba_chat:
                 if html_m:
                     with st.expander("🌐 Visualizar HTML", expanded=True):
                         components.html(html_m[0].strip(), height=340, scrolling=True)
-                        
-    digitado = st.chat_input("Converse com a Liris...")
-       with aba_term:
+
+with aba_term:
     lang_t = st.radio("Linguagem:", ["Python", "C++", "C", "HTML"], horizontal=True)
     cod_t = st.text_area("Escreva seu código:", height=220)
     if st.button("▶️ Executar", type="primary"):
@@ -343,10 +255,8 @@ with aba_chat:
             components.html(cod_t, height=320, scrolling=True)
         else:
             ok, res = executar_py(cod_t) if lang_t == "Python" else executar_cpp(cod_t, lang_t)
-            if ok:
-                st.code(res)
-            else:
-                st.error(res)
+            if ok: st.code(res)
+            else: st.error(res)
 
 digitado = st.chat_input("Converse com a Liris...")
 prompt = st.session_state.pop("sugestao_pendente", None) or digitado
@@ -360,10 +270,11 @@ if prompt:
         cookies.set("liris_uso_diario", {"dia": hoje, "contagem": st.session_state.msgs_dia})
 
     st.session_state.mensagens.append({"role": "user", "content": prompt})
-    with st.chat_message("user"):
-        st.markdown(prompt)
-    with st.chat_message("assistant", avatar=icone_pagina):
-        resp = st.write_stream(responder_stream(prompt, st.session_state.mensagens[:-1]))
+    with aba_chat:
+        with st.chat_message("user"):
+            st.markdown(prompt)
+        with st.chat_message("assistant", avatar=icone_pagina):
+            resp = st.write_stream(responder_stream(prompt, st.session_state.mensagens[:-1]))
     st.session_state.mensagens.append({"role": "assistant", "content": resp})
     if st.session_state.get("conta_conectada"):
         banco.salvar_conversa(st.session_state.usuario_id, st.session_state.conversa_id, st.session_state.mensagens)
