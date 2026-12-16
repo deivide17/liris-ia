@@ -335,30 +335,36 @@ with aba_chat:
                         components.html(html_m[0].strip(), height=340, scrolling=True)
                         
     digitado = st.chat_input("Converse com a Liris...")
-        prompt = st.session_state.pop("sugestao_pendente", None) or digitado
-
-    if prompt:
-        if not chave_usuario.strip() and st.session_state.msgs_dia >= LIMITE_GRATIS:
-            st.warning("Limite diário de 20 mensagens atingido! Cole sua chave Gemini na barra lateral."); st.stop()
-        if not chave_usuario.strip():
-            st.session_state.msgs_dia += 1
-            cookies.set("liris_uso_diario", {"dia": hoje, "contagem": st.session_state.msgs_dia})
-
-        st.session_state.mensagens.append({"role": "user", "content": prompt})
-        with st.chat_message("user"): st.markdown(prompt)
-        with st.chat_message("assistant", avatar=icone_pagina):
-            resp = st.write_stream(responder_stream(prompt, st.session_state.mensagens[:-1]))
-        st.session_state.mensagens.append({"role": "assistant", "content": resp})
-        if st.session_state.get("conta_conectada"):
-            banco.salvar_conversa(st.session_state.usuario_id, st.session_state.conversa_id, st.session_state.mensagens)
-        st.rerun()
-
-with aba_term:
+       with aba_term:
     lang_t = st.radio("Linguagem:", ["Python", "C++", "C", "HTML"], horizontal=True)
     cod_t = st.text_area("Escreva seu código:", height=220)
     if st.button("▶️ Executar", type="primary"):
-        if lang_t == "HTML": components.html(cod_t, height=320, scrolling=True)
+        if lang_t == "HTML":
+            components.html(cod_t, height=320, scrolling=True)
         else:
             ok, res = executar_py(cod_t) if lang_t == "Python" else executar_cpp(cod_t, lang_t)
-            if ok: st.code(res)
-            else: st.error(res)
+            if ok:
+                st.code(res)
+            else:
+                st.error(res)
+
+digitado = st.chat_input("Converse com a Liris...")
+prompt = st.session_state.pop("sugestao_pendente", None) or digitado
+
+if prompt:
+    if not chave_usuario.strip() and st.session_state.msgs_dia >= LIMITE_GRATIS:
+        st.warning("Limite diário de 20 mensagens atingido! Cole sua chave Gemini na barra lateral.")
+        st.stop()
+    if not chave_usuario.strip():
+        st.session_state.msgs_dia += 1
+        cookies.set("liris_uso_diario", {"dia": hoje, "contagem": st.session_state.msgs_dia})
+
+    st.session_state.mensagens.append({"role": "user", "content": prompt})
+    with st.chat_message("user"):
+        st.markdown(prompt)
+    with st.chat_message("assistant", avatar=icone_pagina):
+        resp = st.write_stream(responder_stream(prompt, st.session_state.mensagens[:-1]))
+    st.session_state.mensagens.append({"role": "assistant", "content": resp})
+    if st.session_state.get("conta_conectada"):
+        banco.salvar_conversa(st.session_state.usuario_id, st.session_state.conversa_id, st.session_state.mensagens)
+    st.rerun()
